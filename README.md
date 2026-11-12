@@ -77,6 +77,14 @@ Note that the script is usually only tested on a single piece of hardware by
 the author, but that the script should work on any recent update to the 4.3
 and 4.4 kernel releases from NextThingCo.
 
+As a second data point, it was confirmed working in November 2026 on a
+pre-production **C.H.I.P. Alpha v0x21 (NTC'15)** with Hynix 8 GB MLC NAND,
+flashed with `stable-server-b149` (Debian 8 jessie, kernel 4.4.13-ntc-mlc).
+The onboard RTL8723BS Bluetooth is detected and works as an A2DP sink on that
+board, so no USB dongle was needed: a phone pairs, audio comes out of the TRRS
+jack on both channels, the phone's volume slider drives the hardware mixer, and
+it all comes back by itself after a power cycle.
+
 CONTRIBUTING
 ------------
 I'd be happy taking in patches to support other similar Linux-powered boards,
