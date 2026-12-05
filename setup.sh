@@ -147,8 +147,12 @@ User=chip
 Group=chip
 Type=simple
 PrivateTmp=true
-ExecStart=/usr/bin/pulseaudio --realtime --disallow-exit --no-cpu-limit
-Restart=on-abort
+# --exit-idle-time=-1 because PulseAudio arms its idle timer as soon as the last
+# client disconnects, and the default is 20s. Run paplay or pactl once on the box
+# and the daemon quietly exits twenty seconds later, taking the speaker with it.
+# Restart=always rather than on-abort, so a clean exit is recovered too.
+ExecStart=/usr/bin/pulseaudio --realtime --disallow-exit --no-cpu-limit --exit-idle-time=-1
+Restart=always
 RestartSec=5
 EOF
 
@@ -161,3 +165,26 @@ install -m0644 bluetooth-volume-handler.service /etc/systemd/system/
 
 systemctl enable bluetooth-volume-handler.service
 systemctl start bluetooth-volume-handler.service
+
+# Stop the adapter scanning while a device is connected. We ask for permanent
+# discoverability above, which is right for a device with no screen, but the scan
+# windows then compete with the A2DP stream for radio time and cause dropouts on
+# a busy 2.4 GHz band. Scanning comes back whenever nothing is connected, so
+# pairing and reconnecting are unaffected.
+install -m0755 bluetooth-scan-manager /usr/bin/
+install -m0755 bluetooth-a2dp-buffer /usr/bin/
+install -m0644 bluetooth-scan-manager.service /etc/systemd/system/
+
+# PulseAudio gives the A2DP receive path a 200 ms buffer, which is not enough to
+# ride out the gaps in packet arrival on a busy 2.4 GHz band. Raise it on
+# connect; 1000-1500 buys more margin but audio then noticeably lags the phone
+# when pausing or skipping.
+mkdir -p /etc/systemd/system/bluetooth-scan-manager.service.d
+cat <<EOF > /etc/systemd/system/bluetooth-scan-manager.service.d/latency.conf
+[Service]
+Environment=A2DP_LATENCY_MSEC=600
+EOF
+
+systemctl daemon-reload
+systemctl enable bluetooth-scan-manager.service
+systemctl start bluetooth-scan-manager.service
