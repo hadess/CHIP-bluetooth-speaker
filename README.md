@@ -19,6 +19,39 @@ phone and reconnecting a known one are unaffected.
 Find more information about the project this was built for, Blutella, at:
 http://www.hadess.net/2016/05/blutella-bluetooth-speaker-receiver.html
 
+GIVING THE BOARD OVER TO PLAYBACK
+---------------------------------
+
+Optional, and not run by `setup.sh`. A CHIP has one 1 GHz core and one antenna
+shared between WiFi and Bluetooth, so anything else running on it competes with
+the audio for both. It is also booting from raw MLC NAND while a stock Debian
+install treats that like a disk: rsyslog grows `/var/log` forever, `cron.daily`
+rebuilds a man-db index and an mlocate database and backs up dpkg's status every
+night, `/tmp` lives on the filesystem, and atime is written on reads. A speaker
+needs none of it.
+
+```
+sudo ./appliance-trim.sh            # add DISABLE_WIFI=1 to also blacklist 8723bs
+```
+
+It disables ModemManager, avahi, ntp, rsyslog, cron, the tty1 getty, pppd-dns
+and hwclock-save; mounts the root `noatime`, puts `/tmp` on a tmpfs, and makes
+the journal RAM-only with a 16 MB cap. It deliberately leaves `ubihealthd` alone
+(see #21 — someone disabled it and later corrupted their flash), and keeps ssh
+and the serial consoles on `ttyS0`/`ttyGS0` as recovery paths.
+
+Two consequences worth knowing before you run it:
+
+* **No persistent logs.** `journalctl` shows the current boot only and
+  everything is lost on reboot, so capture logs live with `journalctl -f`.
+* **The clock starts in 1970 every boot**, since the CHIP has no RTC and ntp is
+  disabled. Set it before anything involving TLS or apt.
+
+To undo any single item: `systemctl enable --now <name>` for a service,
+`update-rc.d ntp enable` for ntp, `systemctl unmask getty@tty1`, remove the
+`noatime` line from `/etc/fstab`, `systemctl disable tmp.mount`, or restore
+`/etc/systemd/journald.conf` from the `.bak` the script leaves behind.
+
 SOURCES
 -------
 
