@@ -123,8 +123,12 @@ User=chip
 Group=chip
 Type=simple
 PrivateTmp=true
-ExecStart=/usr/bin/pulseaudio --realtime --disallow-exit --no-cpu-limit
-Restart=on-abort
+# --exit-idle-time=-1 because PulseAudio arms its idle timer as soon as the last
+# client disconnects, and the default is 20s. Run paplay or pactl once on the box
+# and the daemon quietly exits twenty seconds later, taking the speaker with it.
+# Restart=always rather than on-abort, so a clean exit is recovered too.
+ExecStart=/usr/bin/pulseaudio --realtime --disallow-exit --no-cpu-limit --exit-idle-time=-1
+Restart=always
 RestartSec=5
 EOF
 
