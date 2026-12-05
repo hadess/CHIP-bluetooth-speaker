@@ -29,7 +29,17 @@ fi
 
 apt-get update
 apt-get upgrade -y
-apt-get install -y bluez-tools pulseaudio-module-bluetooth pulseaudio libnss-myhostname crudini
+# python-gi, pulseaudio-utils (paplay) and sound-theme-freedesktop are all used by
+# bluetooth-volume-handler.py, so install them explicitly rather than relying on
+# another package's Recommends pulling them in.
+apt-get install -y bluez-tools pulseaudio-module-bluetooth pulseaudio libnss-myhostname crudini \
+	python-gi pulseaudio-utils sound-theme-freedesktop
+
+# pulseaudio Recommends pulseaudio-module-x11, which is useless on a headless box and
+# makes PulseAudio try to reach an X server ("xcb_connection_has_error() returned true").
+# Don't use --no-install-recommends above: pulseaudio also Recommends rtkit, which the
+# --realtime option in our pulseaudio.service needs.
+apt-get purge -y pulseaudio-module-x11
 
 # See git log for details
 cp -f bt-agent.bin /usr/bin/bt-agent
@@ -97,6 +107,10 @@ ExecStartPre=/usr/bin/bt-adapter --set PairableTimeout 0
 ExecStartPre=/usr/bin/bt-adapter --set Pairable 1
 ExecStart=/usr/bin/bt-agent -c NoInputNoOutput -p /home/chip/.config/bluetooth-default-pin
 Restart=on-failure
+# bt-agent ignores SIGTERM but exits promptly on SIGINT. Without this, systemd
+# waits out DefaultTimeoutStopSec (90s by default) on every shutdown.
+KillSignal=SIGINT
+TimeoutStopSec=10
 EOF
 
 sed -i 's|^#Class =|Class=|' /etc/bluetooth/main.conf
@@ -111,6 +125,16 @@ systemctl enable bt-agent.service
 systemctl restart bt-agent.service
 
 # Setup pulseaudio
+# bluetooth-volume-handler.py runs paplay on connect/disconnect. Without this, libpulse
+# autospawns a second PulseAudio as the chip user, which fights the one systemd manages
+# below: the pair repeatedly register and unregister the A2DP endpoints, tearing down the
+# sink every time a phone connects.
+mkdir -p /home/chip/.config/pulse
+cat <<EOF > /home/chip/.config/pulse/client.conf
+autospawn = no
+EOF
+chown -R chip:chip /home/chip/.config/pulse
+
 cat <<EOF > /etc/systemd/system/pulseaudio.service
 [Unit]
 Description=PulseAudio Daemon
@@ -123,8 +147,12 @@ User=chip
 Group=chip
 Type=simple
 PrivateTmp=true
-ExecStart=/usr/bin/pulseaudio --realtime --disallow-exit --no-cpu-limit
-Restart=on-abort
+# --exit-idle-time=-1 because PulseAudio arms its idle timer as soon as the last
+# client disconnects, and the default is 20s. Run paplay or pactl once on the box
+# and the daemon quietly exits twenty seconds later, taking the speaker with it.
+# Restart=always rather than on-abort, so a clean exit is recovered too.
+ExecStart=/usr/bin/pulseaudio --realtime --disallow-exit --no-cpu-limit --exit-idle-time=-1
+Restart=always
 RestartSec=5
 EOF
 
@@ -137,3 +165,26 @@ install -m0644 bluetooth-volume-handler.service /etc/systemd/system/
 
 systemctl enable bluetooth-volume-handler.service
 systemctl start bluetooth-volume-handler.service
+
+# Stop the adapter scanning while a device is connected. We ask for permanent
+# discoverability above, which is right for a device with no screen, but the scan
+# windows then compete with the A2DP stream for radio time and cause dropouts on
+# a busy 2.4 GHz band. Scanning comes back whenever nothing is connected, so
+# pairing and reconnecting are unaffected.
+install -m0755 bluetooth-scan-manager /usr/bin/
+install -m0755 bluetooth-a2dp-buffer /usr/bin/
+install -m0644 bluetooth-scan-manager.service /etc/systemd/system/
+
+# PulseAudio gives the A2DP receive path a 200 ms buffer, which is not enough to
+# ride out the gaps in packet arrival on a busy 2.4 GHz band. Raise it on
+# connect; 1000-1500 buys more margin but audio then noticeably lags the phone
+# when pausing or skipping.
+mkdir -p /etc/systemd/system/bluetooth-scan-manager.service.d
+cat <<EOF > /etc/systemd/system/bluetooth-scan-manager.service.d/latency.conf
+[Service]
+Environment=A2DP_LATENCY_MSEC=600
+EOF
+
+systemctl daemon-reload
+systemctl enable bluetooth-scan-manager.service
+systemctl start bluetooth-scan-manager.service

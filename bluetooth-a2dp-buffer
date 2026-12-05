@@ -1,0 +1,74 @@
+#!/bin/sh
+# Give the A2DP receive path a buffer big enough to ride out gaps in packet
+# arrival.
+#
+# PulseAudio bridges the bluez A2DP source to the ALSA sink with
+# module-loopback, but module-bluetooth-policy loads that module without a
+# latency_msec argument, so it runs with the 200 ms default. On a CHIP the gaps
+# in Bluetooth packet arrival reach around 320 ms when the 2.4 GHz band is busy,
+# and anything longer than the buffer is a dropout. Latency does not matter on a
+# speaker, so this trades some for robustness: 600 ms by default, which measured
+# out at roughly 680 ms of real buffer once the sink's own latency is included.
+#
+# Called from bluetooth-scan-manager when a device connects. The latency can be
+# changed there (A2DP_LATENCY_MSEC); 1000-1500 buys more margin, at the cost of
+# audio noticeably lagging the phone when you pause or skip a track.
+#
+# Reaching PulseAudio needs a word of explanation. Its unit runs with
+# PrivateTmp=true, so the daemon's socket lives inside a private mount
+# namespace and is not visible at /tmp from outside. nsenter joins that
+# namespace as root, which costs nothing and leaves the unit alone. Do not
+# reach for "su - chip" instead: a login shell starts a logind session for
+# chip, and tearing that session down takes PulseAudio's runtime directory
+# with it and kills the daemon.
+LAT=${1:-600}
+TAG=bluetooth-a2dp-buffer
+
+PID=$(systemctl show -p MainPID pulseaudio | cut -d= -f2)
+if [ -z "$PID" ] || [ "$PID" = 0 ]; then
+	logger -t $TAG "pulseaudio is not running"
+	exit 0
+fi
+SOCK=$(nsenter -t "$PID" -m -- sh -c 'ls -d /tmp/pulse-*/native 2>/dev/null | head -1')
+if [ -z "$SOCK" ]; then
+	logger -t $TAG "could not find the pulseaudio socket"
+	exit 0
+fi
+
+pa() {
+	nsenter -t "$PID" -m -- env PULSE_SERVER="unix:$SOCK" \
+		PULSE_COOKIE=/home/chip/.config/pulse/cookie pactl "$@" 2>/dev/null
+}
+
+# PulseAudio needs a moment after the link comes up to create the source and
+# its own loopback.
+i=0
+while [ "$i" -lt 20 ]; do
+	src=$(pa list short sources | awk '/bluez_source/ {print $2; exit}')
+	[ -n "$src" ] && break
+	i=$((i + 1))
+	sleep 1
+done
+if [ -z "$src" ]; then
+	logger -t $TAG "no bluez source appeared, leaving the default loopback alone"
+	exit 0
+fi
+
+sink=$(pa list short sinks | awk '/alsa_output/ {print $2; exit}')
+if [ -z "$sink" ]; then
+	logger -t $TAG "no alsa sink found"
+	exit 1
+fi
+
+# Nothing to do if a loopback with an explicit latency is already in place.
+if pa list short modules | awk '/module-loopback/ && /latency_msec/ {f=1} END {exit !f}'; then
+	exit 0
+fi
+
+mod=$(pa list short modules | awk '/module-loopback/ && /bluez_source/ {print $1; exit}')
+if [ -n "$mod" ]; then
+	pa unload-module "$mod" >/dev/null
+fi
+pa load-module module-loopback source="$src" sink="$sink" \
+	latency_msec="$LAT" adjust_time=5 source_dont_move=true >/dev/null
+logger -t $TAG "A2DP loopback re-created with latency_msec=$LAT"
