@@ -148,7 +148,19 @@ systemctl start bluetooth-volume-handler.service
 # a busy 2.4 GHz band. Scanning comes back whenever nothing is connected, so
 # pairing and reconnecting are unaffected.
 install -m0755 bluetooth-scan-manager /usr/bin/
+install -m0755 bluetooth-a2dp-buffer /usr/bin/
 install -m0644 bluetooth-scan-manager.service /etc/systemd/system/
 
+# PulseAudio gives the A2DP receive path a 200 ms buffer, which is not enough to
+# ride out the gaps in packet arrival on a busy 2.4 GHz band. Raise it on
+# connect; 1000-1500 buys more margin but audio then noticeably lags the phone
+# when pausing or skipping.
+mkdir -p /etc/systemd/system/bluetooth-scan-manager.service.d
+cat <<EOF > /etc/systemd/system/bluetooth-scan-manager.service.d/latency.conf
+[Service]
+Environment=A2DP_LATENCY_MSEC=600
+EOF
+
+systemctl daemon-reload
 systemctl enable bluetooth-scan-manager.service
 systemctl start bluetooth-scan-manager.service

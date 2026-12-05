@@ -25,6 +25,12 @@ while :; do
 		hciconfig $DEV $want 2>/dev/null
 		state=$want
 		logger -t bluetooth-scan-manager "link state changed, scanning set to $want"
+		if [ "$want" = noscan ]; then
+			# A device just connected. Replace PulseAudio's default 200 ms
+			# A2DP loopback with one big enough to ride out the gaps in
+			# packet arrival this radio sees.
+			/usr/bin/bluetooth-a2dp-buffer "${A2DP_LATENCY_MSEC:-600}" &
+		fi
 		ticks=0
 	else
 		ticks=$((ticks+1))
