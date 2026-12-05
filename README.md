@@ -124,6 +124,21 @@ board, so no USB dongle was needed: a phone pairs, audio comes out of the TRRS
 jack on both channels, the phone's volume slider drives the hardware mixer, and
 it all comes back by itself after a power cycle.
 
+ACKNOWLEDGEMENTS
+----------------
+
+The changes in this fork were worked out with Anthropic's Claude Code, using the
+Claude Sonnet 5, Claude Fable 5.1 and Claude Opus 5 models, over November and
+December 2026. The individual commits carry `Co-Authored-By` trailers naming the
+model involved.
+
+Every number quoted in those commit messages was measured on real hardware — a
+pre-production C.H.I.P. Alpha v0x21 driving a stereo — rather than reasoned
+about. Several plausible-sounding explanations were tested and thrown away along
+the way, including WiFi coexistence as the primary cause, PulseAudio's scheduling
+priority, NAND housekeeping and the HCI UART. The commit messages say which
+measurements support which claim, and where a claim is only a suspicion.
+
 CONTRIBUTING
 ------------
 I'd be happy taking in patches to support other similar Linux-powered boards,
