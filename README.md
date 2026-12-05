@@ -10,6 +10,12 @@ Don't forget to change the root and chip user passwords after installation.
 The video output will be disabled to avoid interferences and noise coming out
 of the speakers with some connectors.
 
+The speaker stops advertising itself while a device is connected, and starts
+again as soon as that device disconnects. Page and inquiry scanning compete with
+the audio stream for radio time, which causes dropouts on a busy 2.4 GHz band,
+so the scanning is kept out of the way while it would do harm. Pairing a new
+phone and reconnecting a known one are unaffected.
+
 Find more information about the project this was built for, Blutella, at:
 http://www.hadess.net/2016/05/blutella-bluetooth-speaker-receiver.html
 

@@ -1,0 +1,38 @@
+#!/bin/sh
+# Stop the adapter page/inquiry scanning while a device is connected.
+#
+# This script exists because setup.sh deliberately makes the speaker discoverable
+# forever (DiscoverableTimeout 0 + Discoverable 1), which is the right default for
+# something with no screen or buttons -- but it means the adapter keeps page- and
+# inquiry-scanning during playback, and those scan windows compete for radio time
+# with the A2DP stream. On a congested 2.4 GHz band that is enough to cause
+# audible dropouts.
+#
+# Scanning is restored whenever nothing is connected, so pairing a new phone and
+# reconnecting a known one behave exactly as before. Simply leaving scanning off
+# is not an option: page scan is what lets a paired device reconnect at all.
+DEV=${DEV:-hci0}
+state=unknown
+ticks=0
+restore() { hciconfig $DEV piscan 2>/dev/null; exit 0; }
+trap restore TERM INT
+while :; do
+	# A connected ACL appears as /sys/class/bluetooth/hci0:<handle>. Globbing it
+	# costs nothing, so the common path spawns no processes at all.
+	set -- /sys/class/bluetooth/$DEV:*
+	if [ -e "$1" ]; then want=noscan; else want=piscan; fi
+	if [ "$want" != "$state" ]; then
+		hciconfig $DEV $want 2>/dev/null
+		state=$want
+		logger -t bluetooth-scan-manager "link state changed, scanning set to $want"
+		ticks=0
+	else
+		ticks=$((ticks+1))
+		if [ $ticks -ge 15 ]; then
+			# Re-assert periodically: bluez may put scanning back on its own.
+			hciconfig $DEV $want 2>/dev/null
+			ticks=0
+		fi
+	fi
+	sleep 2
+done

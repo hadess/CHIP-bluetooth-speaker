@@ -137,3 +137,14 @@ install -m0644 bluetooth-volume-handler.service /etc/systemd/system/
 
 systemctl enable bluetooth-volume-handler.service
 systemctl start bluetooth-volume-handler.service
+
+# Stop the adapter scanning while a device is connected. We ask for permanent
+# discoverability above, which is right for a device with no screen, but the scan
+# windows then compete with the A2DP stream for radio time and cause dropouts on
+# a busy 2.4 GHz band. Scanning comes back whenever nothing is connected, so
+# pairing and reconnecting are unaffected.
+install -m0755 bluetooth-scan-manager /usr/bin/
+install -m0644 bluetooth-scan-manager.service /etc/systemd/system/
+
+systemctl enable bluetooth-scan-manager.service
+systemctl start bluetooth-scan-manager.service

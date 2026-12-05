@@ -1,0 +1,13 @@
+[Unit]
+Description=Stop Bluetooth scanning while connected, to protect A2DP airtime
+After=bluetooth.service bt-agent.service
+Wants=bluetooth.service
+
+[Install]
+WantedBy=multi-user.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/bluetooth-scan-manager
+Restart=on-failure
+RestartSec=5
